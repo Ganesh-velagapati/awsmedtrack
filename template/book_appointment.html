@@ -12,31 +12,24 @@
                     <form method="POST">
                         <div class="mb-3">
                             <label for="doctor_email" class="form-label">Select Doctor</label>
-                            <select class="form-select" id="doctor_email" name="doctor_email" required onchange="updateDoctorName()">
-    <option value="">Choose a doctor</option>
-    {% for doctor in doctors %}
-        <option value="{{ doctor.email }}" data-doctor-name="{{ doctor.name }}">
-            Dr. {{ doctor.name }}{% if doctor.specialization %} - {{ doctor.specialization }}{% else %} - No specialization{% endif %}
-        </option>
-    {% endfor %}
-</select>
-<input type="hidden" id="doctor_name" name="doctor_name" value="">
-<script>
-function updateDoctorName() {
-    var select = document.getElementById('doctor_email');
-    var selected = select.options[select.selectedIndex];
-    var doctorName = selected.getAttribute('data-doctor-name') || '';
-    document.getElementById('doctor_name').value = doctorName;
-}
-document.addEventListener('DOMContentLoaded', function() {
-    document.getElementById('doctor_email').addEventListener('change', updateDoctorName);
-    updateDoctorName(); // Initialize on load
-});
-</script>
+                            <select class="form-select" id="doctor_email" name="doctor_email" required>
+                                <option value="">Choose a doctor</option>
+                                {% for doctor in doctors %}
+                                <option value="{{ doctor.email }}" {% if doctor.email == selected_doctor %}selected{% endif %}>
+                                    Dr. {{ doctor.name }}{% if doctor.specialization %} - {{ doctor.specialization }}{% endif %}{% if doctor.consultation_fee %} (fee {{ doctor.consultation_fee }}){% endif %}
+                                </option>
+                                {% endfor %}
+                            </select>
                         </div>
-                        <div class="mb-3">
-                            <label for="appointment_date" class="form-label">Appointment Date</label>
-                            <input type="date" class="form-control" id="appointment_date" name="appointment_date" required>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="appointment_date" class="form-label">Appointment Date</label>
+                                <input type="date" class="form-control" id="appointment_date" name="appointment_date" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label for="appointment_time" class="form-label">Preferred Time</label>
+                                <input type="time" class="form-control" id="appointment_time" name="appointment_time" required>
+                            </div>
                         </div>
                         <div class="mb-3">
                             <label for="symptoms" class="form-label">Symptoms / Reason</label>

@@ -3,6 +3,7 @@
 {% block title %}Patient Dashboard{% endblock %}
 
 {% block content %}
+{% set status_colors = {'pending': 'warning text-dark', 'confirmed': 'primary', 'completed': 'success', 'cancelled': 'secondary'} %}
 <div class="container-fluid">
   <div class="row min-vh-100">
     <!-- Sidebar -->
@@ -11,7 +12,10 @@
         <h4 class="text-primary text-center mb-4"><i class="bi bi-heart-pulse-fill"></i> Healthcare App</h4>
         <ul class="nav flex-column mb-4">
           <li class="nav-item mb-2">
-            <a class="nav-link active fw-bold" href="#"><i class="bi bi-speedometer2 me-2"></i> Dashboard</a>
+            <a class="nav-link active fw-bold" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2 me-2"></i> Dashboard</a>
+          </li>
+          <li class="nav-item mb-2">
+            <a class="nav-link" href="{{ url_for('doctors') }}"><i class="bi bi-search me-2"></i> Find Doctors</a>
           </li>
           <li class="nav-item mb-2">
             <a class="nav-link" href="{{ url_for('profile') }}"><i class="bi bi-person-circle me-2"></i> Profile</a>
@@ -26,54 +30,40 @@
     <main class="col-md-9 ms-sm-auto col-lg-10 px-md-5 py-4">
       <div class="d-flex justify-content-between align-items-center mb-4">
         <h2 class="fw-bold">Welcome, {{ session.get('name', '') }}!</h2>
+        <a href="{{ url_for('book_appointment') }}" class="btn btn-success"><i class="bi bi-calendar-plus"></i> Book Appointment</a>
       </div>
       <!-- Appointment Summary Cards -->
       <div class="row mb-4">
-        <div class="col-md-4 mb-3">
+        {% for label, value, icon, color in [
+            ('Pending', pending_count or 0, 'hourglass-split', 'warning'),
+            ('Confirmed', confirmed_count or 0, 'calendar-check', 'primary'),
+            ('Completed', completed_count or 0, 'check-circle', 'success'),
+            ('Total', total_count or 0, 'list-ol', 'info')] %}
+        <div class="col-6 col-lg-3 mb-3">
           <div class="card text-center border-0 shadow-sm">
             <div class="card-body">
-              <div class="text-warning mb-2" style="font-size:2rem;"><i class="bi bi-hourglass-split"></i></div>
-              <h6 class="card-title">Pending Appointments</h6>
-              <h3 class="fw-bold">{{ pending_count or 0 }}</h3>
+              <div class="text-{{ color }} mb-2" style="font-size:2rem;"><i class="bi bi-{{ icon }}"></i></div>
+              <h6 class="card-title">{{ label }} Appointments</h6>
+              <h3 class="fw-bold">{{ value }}</h3>
             </div>
           </div>
         </div>
-        <div class="col-md-4 mb-3">
-          <div class="card text-center border-0 shadow-sm">
-            <div class="card-body">
-              <div class="text-success mb-2" style="font-size:2rem;"><i class="bi bi-check-circle"></i></div>
-              <h6 class="card-title">Completed Appointments</h6>
-              <h3 class="fw-bold">{{ completed_count or 0 }}</h3>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-4 mb-3">
-          <div class="card text-center border-0 shadow-sm">
-            <div class="card-body">
-              <div class="text-info mb-2" style="font-size:2rem;"><i class="bi bi-list-ol"></i></div>
-              <h6 class="card-title">Total Appointments</h6>
-              <h3 class="fw-bold">{{ total_count or 0 }}</h3>
-            </div>
-          </div>
-        </div>
+        {% endfor %}
       </div>
       <!-- My Appointments Section -->
       <div class="card shadow-sm mb-4">
-        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+        <div class="card-header bg-primary text-white">
           <h5 class="mb-0">My Appointments</h5>
-          <form class="d-flex" method="get" action="">
-            <input class="form-control form-control-sm me-2" type="search" name="appt_search" placeholder="Search doctor name or status..." aria-label="Search">
-            <button class="btn btn-outline-light btn-sm" type="submit"><i class="bi bi-search"></i> Search</button>
-          </form>
         </div>
         <div class="card-body p-0">
-          {% if appointments and appointments|length > 0 %}
+          {% if appointments %}
           <div class="table-responsive">
-            <table class="table table-striped mb-0">
+            <table class="table table-striped mb-0 align-middle">
               <thead class="table-light">
                 <tr>
                   <th>Doctor</th>
                   <th>Date</th>
+                  <th>Time</th>
                   <th>Symptoms</th>
                   <th>Status</th>
                   <th>Actions</th>
@@ -82,18 +72,18 @@
               <tbody>
                 {% for appt in appointments %}
                 <tr>
-                  <td>{{ appt.doctor_name }}</td>
+                  <td>Dr. {{ appt.doctor_name }}</td>
                   <td>{{ appt.appointment_date }}</td>
+                  <td>{{ appt.appointment_time or '—' }}</td>
                   <td>{{ appt.symptoms }}</td>
-                  <td>
-                    {% if appt.status %}
-                      <span class="badge bg-success">{{ appt.status }}</span>
-                    {% else %}
-                      <span class="badge bg-secondary">Pending</span>
-                    {% endif %}
-                  </td>
+                  <td><span class="badge bg-{{ status_colors.get(appt.status, 'secondary') }}">{{ appt.status|capitalize }}</span></td>
                   <td>
                     <a href="{{ url_for('view_appointment', appointment_id=appt.appointment_id) }}" class="btn btn-sm btn-outline-primary">View</a>
+                    {% if appt.status not in ['completed', 'cancelled'] %}
+                    <form method="POST" action="{{ url_for('cancel_appointment', appointment_id=appt.appointment_id) }}" class="d-inline">
+                      <button type="submit" class="btn btn-sm btn-outline-danger">Cancel</button>
+                    </form>
+                    {% endif %}
                   </td>
                 </tr>
                 {% endfor %}
@@ -105,19 +95,52 @@
           {% endif %}
         </div>
       </div>
-      <!-- Book New Appointment Section -->
+      <!-- Available Doctors -->
       <div class="card shadow-sm mb-4">
         <div class="card-header bg-success text-white d-flex justify-content-between align-items-center">
           <h5 class="mb-0">Available Doctors</h5>
-          <form class="d-flex" method="get" action="">
-            <input class="form-control form-control-sm me-2" type="search" name="doctor_search" placeholder="Search doctor by name or specialization..." aria-label="Search">
-            <button class="btn btn-outline-light btn-sm" type="submit"><i class="bi bi-search"></i> Search</button>
+          <form class="d-flex" method="get" action="{{ url_for('dashboard') }}">
+            <input class="form-control form-control-sm me-2" type="search" name="doctor_search" value="{{ filters.get('doctor_search', '') }}" placeholder="Name or specialization">
+            <select class="form-select form-select-sm me-2" name="specialization">
+              <option value="">All</option>
+              {% for item in specializations %}
+              <option value="{{ item }}" {% if filters.get('specialization') == item %}selected{% endif %}>{{ item }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-outline-light btn-sm" type="submit"><i class="bi bi-search"></i></button>
           </form>
         </div>
-        <div class="card-body text-end">
-          <a href="{{ url_for('book_appointment') }}" class="btn btn-success">
-            <i class="bi bi-calendar-plus"></i> Book New Appointment
-          </a>
+        <div class="card-body p-0">
+          {% if doctors %}
+          <div class="table-responsive">
+            <table class="table mb-0 align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th>Doctor</th>
+                  <th>Specialization</th>
+                  <th>Experience</th>
+                  <th>Clinic / Location</th>
+                  <th>Fee</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for doctor in doctors %}
+                <tr>
+                  <td>Dr. {{ doctor.name }}{% if doctor.qualifications %}<div class="small text-muted">{{ doctor.qualifications }}</div>{% endif %}</td>
+                  <td>{{ doctor.specialization or '—' }}</td>
+                  <td>{% if doctor.experience_years %}{{ doctor.experience_years }} yrs{% else %}—{% endif %}</td>
+                  <td>{{ doctor.clinic or '—' }}{% if doctor.location %} <span class="text-muted">({{ doctor.location }})</span>{% endif %}</td>
+                  <td>{{ doctor.consultation_fee if doctor.consultation_fee is not none else '—' }}</td>
+                  <td><a href="{{ url_for('book_appointment', doctor_email=doctor.email) }}" class="btn btn-sm btn-success">Book</a></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="p-4 text-center text-muted">No doctors match your search.</div>
+          {% endif %}
         </div>
       </div>
     </main>

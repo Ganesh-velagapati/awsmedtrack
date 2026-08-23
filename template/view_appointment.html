@@ -3,28 +3,31 @@
 {% block title %}Appointment Details{% endblock %}
 
 {% block content %}
+{% set status_colors = {'pending': 'warning text-dark', 'confirmed': 'primary', 'completed': 'success', 'cancelled': 'secondary'} %}
 <div class="container py-4">
-    <h2 class="mb-4 text-primary">Appointment Details (Doctor View)</h2>
+    <h2 class="mb-4 text-primary">Appointment Details</h2>
     {% if appointment %}
     <div class="card shadow-lg border-0 mb-4">
         <div class="card-body">
             <dl class="row mb-0">
-                <dt class="col-sm-4">Patient Name:</dt>
+                <dt class="col-sm-4">Doctor:</dt>
+                <dd class="col-sm-8">Dr. {{ appointment.doctor_name }}</dd>
+                <dt class="col-sm-4">Patient:</dt>
                 <dd class="col-sm-8">{{ appointment.patient_name }}</dd>
                 <dt class="col-sm-4">Date:</dt>
                 <dd class="col-sm-8">{{ appointment.appointment_date }}</dd>
                 <dt class="col-sm-4">Time:</dt>
-                <dd class="col-sm-8">{{ appointment.appointment_time if appointment.appointment_time else '—' }}</dd>
+                <dd class="col-sm-8">{{ appointment.appointment_time or '—' }}</dd>
                 <dt class="col-sm-4">Symptoms:</dt>
                 <dd class="col-sm-8">{{ appointment.symptoms }}</dd>
                 <dt class="col-sm-4">Status:</dt>
                 <dd class="col-sm-8">
-                    {% if appointment.status %}
-                        <span class="badge bg-success">{{ appointment.status|capitalize }}</span>
-                    {% else %}
-                        <span class="badge bg-secondary">Pending</span>
-                    {% endif %}
+                    <span class="badge bg-{{ status_colors.get(appointment.status, 'secondary') }}">{{ appointment.status|capitalize }}</span>
                 </dd>
+                {% if appointment.cancel_reason %}
+                <dt class="col-sm-4">Cancellation reason:</dt>
+                <dd class="col-sm-8">{{ appointment.cancel_reason }}</dd>
+                {% endif %}
                 {% if appointment.diagnosis %}
                 <dt class="col-sm-4">Diagnosis:</dt>
                 <dd class="col-sm-8">{{ appointment.diagnosis }}</dd>
@@ -40,10 +43,47 @@
             </dl>
         </div>
     </div>
-    <!-- Record Diagnosis & Treatment Plan -->
+
+    {% if appointment.status not in ['completed', 'cancelled'] %}
+    <div class="card shadow border-0 mb-4">
+        <div class="card-header bg-light">
+            <h5 class="mb-0">Manage Appointment</h5>
+        </div>
+        <div class="card-body d-flex flex-wrap gap-2">
+            {% if session['role'] == 'doctor' and appointment.status == 'pending' %}
+            <form method="POST" action="{{ url_for('confirm_appointment', appointment_id=appointment.appointment_id) }}">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Confirm</button>
+            </form>
+            {% endif %}
+            <form method="POST" action="{{ url_for('cancel_appointment', appointment_id=appointment.appointment_id) }}" class="d-flex gap-2">
+                <input type="text" class="form-control" name="cancel_reason" placeholder="Reason (optional)">
+                <button type="submit" class="btn btn-outline-danger"><i class="bi bi-x-circle"></i> Cancel</button>
+            </form>
+        </div>
+        {% if session['role'] == 'patient' %}
+        <div class="card-body border-top">
+            <form method="POST" action="{{ url_for('reschedule_appointment', appointment_id=appointment.appointment_id) }}" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label for="appointment_date" class="form-label">New date</label>
+                    <input type="date" class="form-control" id="appointment_date" name="appointment_date" value="{{ appointment.appointment_date }}" required>
+                </div>
+                <div class="col-md-4">
+                    <label for="appointment_time" class="form-label">New time</label>
+                    <input type="time" class="form-control" id="appointment_time" name="appointment_time" value="{{ appointment.appointment_time or '' }}" required>
+                </div>
+                <div class="col-md-4">
+                    <button type="submit" class="btn btn-outline-primary"><i class="bi bi-calendar-event"></i> Reschedule</button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if session['role'] == 'doctor' and appointment.status not in ['completed', 'cancelled'] %}
     <div class="card shadow border-0 mb-4">
         <div class="card-header bg-info text-white">
-            <h5 class="mb-0">Record Diagnosis & Treatment Plan</h5>
+            <h5 class="mb-0">Record Diagnosis &amp; Treatment Plan</h5>
         </div>
         <div class="card-body">
             <form method="POST" action="{{ url_for('submit_diagnosis', appointment_id=appointment.appointment_id) }}">
@@ -57,12 +97,13 @@
                 </div>
                 <div class="mb-3">
                     <label for="prescription" class="form-label">Prescription</label>
-                    <textarea class="form-control" id="prescription" name="prescription" rows="2" placeholder="Write prescription details (Optional)"></textarea>
+                    <textarea class="form-control" id="prescription" name="prescription" rows="2" placeholder="Write prescription details (optional)"></textarea>
                 </div>
                 <button type="submit" class="btn btn-success">Submit Diagnosis</button>
             </form>
         </div>
     </div>
+    {% endif %}
     {% else %}
     <div class="alert alert-danger">Appointment not found.</div>
     {% endif %}
