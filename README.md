@@ -1,6 +1,8 @@
 # Healthcare App (MedTrack)
 
-A Flask-based healthcare application that allows patients to book appointments with doctors and track their medical history. It runs entirely on your local machine — no AWS account, DynamoDB, or SNS required. Data is stored in a local SQLite file.
+A Flask-based doctor appointment and healthcare management platform. Patients register, search doctors by name, specialization or location, book time slots, and read the prescriptions their doctor writes; doctors manage their bookings through a pending → confirmed → completed lifecycle and record diagnosis, treatment plan and prescription.
+
+It runs entirely on your local machine — no AWS account, DynamoDB, or SNS required. Data is stored in a local SQLite file (`medtrack.db`) and survives restarts.
 
 ## Prerequisites
 
@@ -47,11 +49,15 @@ Register your own patient account from the app to book appointments.
 
 ## Features
 
-- User registration and authentication
-- Patient appointment booking
-- Doctor dashboard for managing appointments
-- Diagnosis and treatment plan submission
-- Profile management for both doctors and patients
+- Role-based registration and login for patients and doctors
+- Doctor profiles: specialization, qualifications, experience, consultation fee, clinic, location
+- Patient profiles: age, gender, medical history, allergies
+- Doctor directory with search by name/specialization and filters for specialization and location
+- Appointment booking with date and time, past-date and double-booking rejection
+- Appointment lifecycle: pending, confirmed, completed, cancelled (with cancellation reason)
+- Patient reschedule and cancel; doctor confirm and cancel
+- Diagnosis, treatment plan and prescription recorded by the doctor and visible to the patient
+- Dashboards with appointment counts and status tabs
 - Optional email notifications (disabled by default; set `ENABLE_EMAIL=True` and SMTP credentials to enable). Other notifications are written to `app.log`.
 
 ## Project Structure
