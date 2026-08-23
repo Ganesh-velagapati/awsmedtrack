@@ -69,6 +69,16 @@ Register your own patient account from the app to book appointments.
 - `requirements.txt`: Python dependencies
 - `.env`: Environment variables
 
+## Deploying to Render (free)
+
+The app is a Flask server, so it needs a **Web Service** on Render, not a Static Site.
+
+1. Render dashboard → **+ New** → **Blueprint**, pick this repo, branch `main`. `render.yaml` supplies the settings.
+   Or **+ New** → **Web Service** and enter them manually: Language `Python 3`, Build `pip install -r requirements.txt`, Start `gunicorn app:app --bind 0.0.0.0:$PORT`, Instance type `Free`, and a `SECRET_KEY` environment variable.
+2. Open the `https://<name>.onrender.com` URL Render gives you.
+
+On the free instance type the filesystem is ephemeral: the SQLite database is recreated (empty, with the seeded doctor) on every deploy and after the service sleeps. Attach a Render disk or switch to a hosted Postgres for durable data.
+
 ## Notes
 
 - `medtrack.db` holds all local data; delete the file to reset the app.
