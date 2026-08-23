@@ -15,7 +15,7 @@
                             <select class="form-select" id="doctor_email" name="doctor_email" required>
                                 <option value="">Choose a doctor</option>
                                 {% for doctor in doctors %}
-                                <option value="{{ doctor.email }}" {% if doctor.email == selected_doctor %}selected{% endif %}>
+                                <option value="{{ doctor.email }}" {% if doctor.email == form.get('doctor_email', selected_doctor) %}selected{% endif %}>
                                     Dr. {{ doctor.name }}{% if doctor.specialization %} - {{ doctor.specialization }}{% endif %}{% if doctor.consultation_fee %} (fee {{ doctor.consultation_fee }}){% endif %}
                                 </option>
                                 {% endfor %}
@@ -24,16 +24,16 @@
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label for="appointment_date" class="form-label">Appointment Date</label>
-                                <input type="date" class="form-control" id="appointment_date" name="appointment_date" required>
+                                <input type="date" class="form-control" id="appointment_date" name="appointment_date" value="{{ form.get('appointment_date', '') }}" required>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <label for="appointment_time" class="form-label">Preferred Time</label>
-                                <input type="time" class="form-control" id="appointment_time" name="appointment_time" required>
+                                <input type="time" class="form-control" id="appointment_time" name="appointment_time" value="{{ form.get('appointment_time', '') }}" required>
                             </div>
                         </div>
                         <div class="mb-3">
                             <label for="symptoms" class="form-label">Symptoms / Reason</label>
-                            <textarea class="form-control" id="symptoms" name="symptoms" rows="3" placeholder="Describe your symptoms or reason for visit" required></textarea>
+                            <textarea class="form-control" id="symptoms" name="symptoms" rows="3" placeholder="Describe your symptoms or reason for visit" required>{{ form.get('symptoms', '') }}</textarea>
                         </div>
                         <button type="submit" class="btn btn-success w-100">Book Appointment</button>
                     </form>

@@ -19,7 +19,10 @@ def check(name, cond, extra=''):
         sys.exit(1)
 
 
-# anonymous profile
+# anonymous access
+r = client.get('/login?role=patient')
+check('login role prefilled', b'value="patient" selected' in r.data)
+
 r = client.get('/profile')
 check('anon profile redirects', r.status_code == 302 and '/login' in r.headers['Location'])
 
@@ -68,6 +71,7 @@ r = client.post('/book_appointment', data={
     'doctor_email': 'who@example.com', 'appointment_date': '2000-01-01',
     'appointment_time': '10:00', 'symptoms': 'x'}, follow_redirects=True)
 check('past date blocked', b'date in the future' in r.data)
+check('rejected booking keeps input', b'headache again' not in r.data and b'>x</textarea>' in r.data)
 
 appt_id = re.search(rb'/view_appointment/([0-9a-f-]+)', client.get('/dashboard').data).group(1).decode()
 

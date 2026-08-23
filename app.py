@@ -261,6 +261,14 @@ def doctors():
 @app.route('/book_appointment', methods=['GET', 'POST'])
 @login_required('patient')
 def book_appointment():
+    def booking_form(form=None):
+        return render_template(
+            'book_appointment.html',
+            doctors=db.get_doctors(),
+            selected_doctor=request.args.get('doctor_email', ''),
+            form=form if form is not None else {},
+        )
+
     if request.method == 'POST':
         doctor_email = request.form['doctor_email']
         appointment_date = request.form['appointment_date']
@@ -272,15 +280,15 @@ def book_appointment():
         doctor = db.get_user(doctor_email)
         if not doctor or doctor['role'] != 'doctor':
             flash('Please choose a valid doctor.', 'danger')
-            return redirect(url_for('book_appointment'))
+            return booking_form(request.form)
 
         if appointment_date < datetime.utcnow().date().isoformat():
             flash('Please choose a date in the future.', 'danger')
-            return redirect(url_for('book_appointment'))
+            return booking_form(request.form)
 
         if db.slot_taken(doctor_email, appointment_date, appointment_time):
             flash('That slot is already booked. Please pick another time.', 'danger')
-            return redirect(url_for('book_appointment'))
+            return booking_form(request.form)
 
         try:
             db.add_appointment({
@@ -307,13 +315,9 @@ def book_appointment():
         except Exception as e:
             logger.error(f"Failed to book appointment: {e}")
             flash("An error occurred while booking the appointment. Please try again.", "danger")
-            return redirect(url_for("book_appointment"))
+            return booking_form(request.form)
 
-    return render_template(
-        'book_appointment.html',
-        doctors=db.get_doctors(),
-        selected_doctor=request.args.get('doctor_email', ''),
-    )
+    return booking_form()
 
 # Root Route
 @app.route('/', methods=['GET', 'POST'])
