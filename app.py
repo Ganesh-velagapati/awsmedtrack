@@ -1,5 +1,4 @@
 from flask import Flask, request, session, redirect, url_for, render_template, flash
-import boto3
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime
 import smtplib
@@ -7,25 +6,21 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import logging
 import os
-import uuid
 from dotenv import load_dotenv
-from boto3.dynamodb.conditions import Attr
 from flask import jsonify
+from database import LocalDatabase
 
 # Load environment variables
 load_dotenv()
 
 # Flask App Initialization
-app = Flask(__name__)
+app = Flask(__name__, template_folder='template')
 app.secret_key = os.environ.get('SECRET_KEY', 'temporary_key_for_development')
 
 # Register is_logged_in as a template global
 @app.context_processor
 def inject_is_logged_in():
     return dict(is_logged_in=is_logged_in)
-
-# App Configuration
-AWS_REGION_NAME = os.environ.get('AWS_REGION_NAME', 'us-east-1')
 
 # Email Configuration
 SMTP_SERVER = os.environ.get('SMTP_SERVER', 'smtp.gmail.com')
@@ -34,45 +29,11 @@ SENDER_EMAIL = os.environ.get('SENDER_EMAIL')
 SENDER_PASSWORD = os.environ.get('SENDER_PASSWORD')
 ENABLE_EMAIL = os.environ.get('ENABLE_EMAIL', 'False').lower() == 'true'
 
-# Table Names from .env
-USERS_TABLE_NAME = os.environ.get('USERS_TABLE_NAME', 'UsersTable')
-APPOINTMENTS_TABLE_NAME = os.environ.get('APPOINTMENTS_TABLE_NAME', 'AppointmentsTable')
-# Mock database helper functions
-class MockDatabase:
-    def __init__(self):
-        self.users = {}
-        self.appointments = {}
-        self.next_user_id = 1
-        self.next_appointment_id = 1
+# Local database (SQLite file on this machine)
+db = LocalDatabase()
 
-    def get_user(self, email):
-        return self.users.get(email)
-
-    def add_user(self, user_data):
-        user_data['id'] = self.next_user_id
-        self.users[user_data['email']] = user_data
-        self.next_user_id += 1
-        return user_data
-
-    def get_appointments(self, email, role):
-        if role == 'doctor':
-            return [appointment for appointment in self.appointments.values()
-                    if appointment.get('doctor_email') == email]
-        elif role == 'patient':
-            return [appointment for appointment in self.appointments.values()
-                    if appointment.get('patient_email') == email]
-        return []
-
-    def add_appointment(self, appointment_data):
-        appointment_data['appointment_id'] = str(self.next_appointment_id)
-        self.appointments[str(self.next_appointment_id)] = appointment_data
-        self.next_appointment_id += 1
-        return appointment_data
-
-# Initialize mock database
-db = MockDatabase()
-# Add default doctor with specialization for testing
-if 'raju@gmail.com' not in db.users:
+# Seed a demo doctor account on first run
+if not db.get_user('raju@gmail.com'):
     db.add_user({
         'email': 'raju@gmail.com',
         'name': 'Raju',
@@ -81,21 +42,7 @@ if 'raju@gmail.com' not in db.users:
         'gender': 'male',
         'role': 'doctor',
         'specialization': 'Cardiologist',
-        'created_at': datetime.utcnow().isoformat()
     })
-
-
-# SNS Configuration
-SNS_TOPIC_ARN = "arn:aws:sns:us-east-1:235494817119:Medtrack"
-ENABLE_SNS = os.environ.get('ENABLE_SNS', 'False').lower() == 'true'
-
-# AWS Resources
-dynamodb = boto3.resource('dynamodb', region_name=AWS_REGION_NAME)
-sns = boto3.client('sns', region_name=AWS_REGION_NAME)
-
-# DynamoDB Tables
-user_table = dynamodb.Table(USERS_TABLE_NAME)
-appointment_table = dynamodb.Table(APPOINTMENTS_TABLE_NAME)
 
 # Logging Configuration
 logging.basicConfig(
@@ -114,12 +61,8 @@ def is_logged_in():
     return 'email' in session and 'role' in session
 
 def get_user_role(email):
-    try:
-        response = user_table.get_item(Key={'email': email})
-        return response['Item']['role'] if 'Item' in response else None
-    except Exception as e:
-        logger.error(f"Error fetching user role for {email}: {e}")
-        return None
+    user = db.get_user(email)
+    return user['role'] if user else None
 
 def send_email(to_email, subject, body):
     if not ENABLE_EMAIL:
@@ -143,19 +86,9 @@ def send_email(to_email, subject, body):
     except Exception as e:
         logger.error(f"Email sending failed: {e}")
 
-def publish_to_sns(message, subject="Salon Notification"):
-    if not ENABLE_SNS:
-        logger.info("[SNS Skipped] Message: {}".format(message))
-        return
-    try:
-        response = sns.publish(
-            TopicArn=SNS_TOPIC_ARN,
-            Message=message,
-            Subject=subject
-        )
-        logger.info(f"SNS published: {response['MessageId']}")
-    except Exception as e:
-        logger.error(f"SNS publish failed: {e}")
+def notify(message, subject="MedTrack Notification"):
+    """Notifications are written to the local app log."""
+    logger.info(f"[Notification] {subject}: {message}")
 
 # Registration Route
 @app.route('/register', methods=['GET', 'POST'])
@@ -252,7 +185,7 @@ def dashboard():
             completed_count = sum(1 for appt in appointments if appt.get('status', '').lower() == 'completed')
             total_count = len(appointments)
             # Get list of doctors for booking new appointments
-            doctors = [user for user in db.users.values() if user.get('role') == 'doctor']
+            doctors = db.get_doctors()
             return render_template('patient_dashboard.html', appointments=appointments, doctors=doctors, pending_count=pending_count, completed_count=completed_count, total_count=total_count)
 
         return render_template('book_appointment.html')
@@ -292,14 +225,14 @@ def book_appointment():
         try:
             appointment = db.add_appointment(appointment_data)
 
-            # Notify doctor via email or SNS
+            # Notify doctor
             notification_msg = (
                 f"New appointment booked with Dr. {doctor_name} on {appointment_date}.\n"
                 f"Patient: {patient_name}\nSymptoms: {symptoms}"
             )
 
             send_email(doctor_email, "New Appointment Notification", notification_msg)
-            publish_to_sns(notification_msg, subject="New Appointment Booked")
+            notify(notification_msg, subject="New Appointment Booked")
 
             flash('Appointment booked successfully.', 'success')
             return redirect(url_for('dashboard'))
@@ -310,7 +243,7 @@ def book_appointment():
             return redirect(url_for("book_appointment"))
 
     # Get list of doctors for selection
-    doctors = [user for user in db.users.values() if user.get('role') == 'doctor']
+    doctors = db.get_doctors()
 
     return render_template('book_appointment.html', doctors=doctors)
 
@@ -328,7 +261,7 @@ def index():
 @app.route('/view_appointment/<appointment_id>')
 def view_appointment(appointment_id):
     try:
-        appointment = appointment_table.get_item(Key={'appointment_id': appointment_id}).get('Item')
+        appointment = db.get_appointment(appointment_id)
         if not appointment:
             flash('Appointment not found.', 'danger')
             return redirect(url_for('dashboard'))
@@ -353,7 +286,7 @@ def submit_diagnosis(appointment_id):
     """Submit diagnosis for an appointment"""
     try:
         # Validate appointment exists
-        appointment = appointment_table.get_item(Key={'appointment_id': appointment_id}).get('Item')
+        appointment = db.get_appointment(appointment_id)
         if not appointment:
             return jsonify({'error': 'Appointment not found'}), 404
 
@@ -369,16 +302,7 @@ def submit_diagnosis(appointment_id):
             return jsonify({'error': 'Diagnosis and treatment plan are required'}), 400
 
         # Update appointment
-        appointment_table.update_item(
-            Key={'appointment_id': appointment_id},
-            UpdateExpression="SET diagnosis = :diag, treatment_plan = :tp, status = :status, updated_at = :dt",
-            ExpressionAttributeValues={
-                ':diag': diagnosis,
-                ':tp': treatment_plan,
-                ':status': 'completed',
-                ':dt': datetime.utcnow().isoformat()
-            }
-        )
+        db.complete_appointment(appointment_id, diagnosis, treatment_plan)
 
         # Send email notification
         if ENABLE_EMAIL:
@@ -416,15 +340,15 @@ def profile():
             name = request.form.get('name')
             age = request.form.get('age')
             gender = request.form.get('gender')
+            specialization = request.form.get('specialization') if session['role'] == 'doctor' else None
 
-            # Update user data
-            user['name'] = name
-            user['age'] = int(age)
-            user['gender'] = gender
-
-            # Update specialization only for doctors
-            if session['role'] == 'doctor' and 'specialization' in request.form:
-                user['specialization'] = request.form['specialization']
+            db.update_user(
+                email,
+                name=name,
+                age=int(age) if age else None,
+                gender=gender,
+                specialization=specialization,
+            )
 
             # Reflect name change in session
             session['name'] = name
@@ -438,11 +362,12 @@ def profile():
         flash('An error occurred. Please try again.', 'danger')
         return redirect(url_for('dashboard'))
 
-# Health check endpoint for AWS load balancers
+# Health check endpoint
 @app.route('/health')
 def health():
     return {'status': 'healthy'}, 200
 
-# Run the Flask app
+# Run the Flask app locally
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='127.0.0.1', port=port, debug=True)
