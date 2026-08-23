@@ -1,12 +1,10 @@
-# Healthcare App
+# Healthcare App (MedTrack)
 
-A Flask-based healthcare application that allows patients to book appointments with doctors and track their medical history.
+A Flask-based healthcare application that allows patients to book appointments with doctors and track their medical history. It runs entirely on your local machine — no AWS account, DynamoDB, or SNS required. Data is stored in a local SQLite file.
 
 ## Prerequisites
 
 - Python 3.8 or higher
-- AWS Account (for DynamoDB and SNS)
-- Gmail Account (for email notifications)
 
 ## Setup Instructions
 
@@ -21,60 +19,51 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-3. Create a `.env` file in the project root with the following variables:
+3. (Optional) Adjust `.env` — sensible local defaults are already provided:
 ```
-SECRET_KEY=your_secret_key_here
-AWS_REGION_NAME=ap-south-1
-
-# DynamoDB Table Names
-USERS_TABLE_NAME=UsersTable
-APPOINTMENTS_TABLE_NAME=AppointmentsTable
-
-# Email Configuration
-SMTP_SERVER=smtp.gmail.com
-SMTP_PORT=587
-SENDER_EMAIL=your_email@gmail.com
-SENDER_PASSWORD=your_app_specific_password
-ENABLE_EMAIL=True
-
-# SNS Configuration
-SNS_TOPIC_ARN=your_sns_topic_arn
-ENABLE_SNS=True
-
-# Flask Configuration
+SECRET_KEY=change_me_to_a_random_string
 FLASK_ENV=development
 PORT=5000
+DATABASE_PATH=medtrack.db
+ENABLE_EMAIL=False
 ```
 
-4. Create the required DynamoDB tables:
-- UsersTable (with email as primary key)
-- AppointmentsTable (with appointment_id as primary key)
-
-5. Run the application:
+4. Run the application:
 ```bash
 python app.py
 ```
+
+Then open http://127.0.0.1:5000 in your browser. The SQLite database (`medtrack.db`) and its tables are created automatically on first run.
+
+## Demo Account
+
+A doctor account is seeded on first run:
+
+- Email: `raju@gmail.com`
+- Password: `doctor123`
+- Role: doctor
+
+Register your own patient account from the app to book appointments.
 
 ## Features
 
 - User registration and authentication
 - Patient appointment booking
 - Doctor dashboard for managing appointments
-- Email notifications for appointments
-- SMS notifications via AWS SNS
+- Diagnosis and treatment plan submission
 - Profile management for both doctors and patients
+- Optional email notifications (disabled by default; set `ENABLE_EMAIL=True` and SMTP credentials to enable). Other notifications are written to `app.log`.
 
 ## Project Structure
 
 - `app.py`: Main Flask application
-- `templates/`: HTML templates
+- `database.py`: Local SQLite storage layer
+- `template/`: HTML templates
 - `static/`: CSS, JavaScript, and other static files
 - `requirements.txt`: Python dependencies
-- `.env`: Environment variables (DO NOT commit to version control)
+- `.env`: Environment variables
 
-## Security Notes
+## Notes
 
-- Never commit your `.env` file to version control
-- Use app-specific passwords for email accounts
-- Keep AWS credentials secure
-- Use HTTPS in production environment
+- `medtrack.db` holds all local data; delete the file to reset the app.
+- Use a real random `SECRET_KEY` and app-specific passwords if you enable email.
