@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 *.db
 app.log
+server*.out

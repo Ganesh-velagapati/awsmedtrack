@@ -6,8 +6,8 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import logging
 import os
+from functools import wraps
 from dotenv import load_dotenv
-from flask import jsonify
 from database import LocalDatabase
 
 # Load environment variables
@@ -59,6 +59,33 @@ logger = logging.getLogger(__name__)
 # -------------------------------
 def is_logged_in():
     return 'email' in session and 'role' in session
+
+def login_required(role=None):
+    """Require a logged in session, optionally with a specific role."""
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            if not is_logged_in():
+                flash('Please log in to continue.', 'danger')
+                return redirect(url_for('login'))
+            if role and session['role'] != role:
+                flash('You are not authorized to access that page.', 'danger')
+                return redirect(url_for('dashboard'))
+            return view(*args, **kwargs)
+        return wrapper
+    return decorator
+
+def parse_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+def parse_float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 def get_user_role(email):
     user = db.get_user(email)
@@ -115,11 +142,25 @@ def register():
             'email': email,
             'name': name,
             'password': generate_password_hash(password),
-            'age': int(age),
+            'age': parse_int(age),
             'gender': gender,
             'role': role,
             'created_at': datetime.utcnow().isoformat()
         }
+        if role == 'doctor':
+            user_data.update({
+                'specialization': request.form.get('specialization'),
+                'qualifications': request.form.get('qualifications'),
+                'experience_years': parse_int(request.form.get('experience_years')),
+                'consultation_fee': parse_float(request.form.get('consultation_fee')),
+                'clinic': request.form.get('clinic'),
+                'location': request.form.get('location'),
+            })
+        else:
+            user_data.update({
+                'medical_history': request.form.get('medical_history'),
+                'allergies': request.form.get('allergies'),
+            })
         db.add_user(user_data)
 
         # Send welcome email
@@ -156,81 +197,115 @@ def login():
 # Logout User
 @app.route('/logout')
 def logout():
-    session.pop('email', None)
-    session.pop('role', None)
+    session.clear()
     flash('You have been logged out.', 'success')
     return redirect(url_for('index'))
 
-@app.route('/dashboard')
-def dashboard():
-    if not is_logged_in():
-        return redirect(url_for('login'))
+def count_by_status(appointments, status):
+    return sum(1 for appt in appointments if (appt.get('status') or '').lower() == status)
 
+@app.route('/dashboard')
+@login_required()
+def dashboard():
     email = session['email']
     role = session['role']
 
     try:
+        appointments = db.get_appointments(email, role)
+        counts = {
+            'pending_count': count_by_status(appointments, 'pending'),
+            'confirmed_count': count_by_status(appointments, 'confirmed'),
+            'completed_count': count_by_status(appointments, 'completed'),
+            'cancelled_count': count_by_status(appointments, 'cancelled'),
+            'total_count': len(appointments),
+        }
+
         if role == 'doctor':
-            appointments = db.get_appointments(email, role)
-            # Calculate appointment counts
-            pending_count = sum(1 for appt in appointments if appt.get('status', '').lower() == 'pending')
-            completed_count = sum(1 for appt in appointments if appt.get('status', '').lower() == 'completed')
-            total_count = len(appointments)
-            return render_template('doctor_dashboard.html', appointments=appointments, pending_count=pending_count, completed_count=completed_count, total_count=total_count)
+            return render_template('doctor_dashboard.html', appointments=appointments, **counts)
 
-        elif role == 'patient':
-            appointments = db.get_appointments(email, role)
-            # Calculate appointment counts
-            pending_count = sum(1 for appt in appointments if appt.get('status', '').lower() == 'pending')
-            completed_count = sum(1 for appt in appointments if appt.get('status', '').lower() == 'completed')
-            total_count = len(appointments)
-            # Get list of doctors for booking new appointments
-            doctors = db.get_doctors()
-            return render_template('patient_dashboard.html', appointments=appointments, doctors=doctors, pending_count=pending_count, completed_count=completed_count, total_count=total_count)
-
-        return render_template('book_appointment.html')
+        doctors = db.get_doctors(
+            query=request.args.get('doctor_search'),
+            specialization=request.args.get('specialization'),
+            location=request.args.get('location'),
+        )
+        return render_template(
+            'patient_dashboard.html',
+            appointments=appointments,
+            doctors=doctors,
+            specializations=db.get_specializations(),
+            filters=request.args,
+            **counts,
+        )
 
     except Exception as e:
         logger.error(f"Dashboard error: {e}")
         flash('An error occurred while loading your dashboard.', 'danger')
         return redirect(url_for('login'))
 
+# Doctor directory with search and filters
+@app.route('/doctors')
+@login_required()
+def doctors():
+    return render_template(
+        'doctors.html',
+        doctors=db.get_doctors(
+            query=request.args.get('q'),
+            specialization=request.args.get('specialization'),
+            location=request.args.get('location'),
+        ),
+        specializations=db.get_specializations(),
+        filters=request.args,
+    )
+
 # Route for booking appointments
 @app.route('/book_appointment', methods=['GET', 'POST'])
+@login_required('patient')
 def book_appointment():
-    if not is_logged_in():
-        flash('Please log in to continue.', 'danger')
-        return redirect(url_for('login'))
+    def booking_form(form=None):
+        return render_template(
+            'book_appointment.html',
+            doctors=db.get_doctors(),
+            selected_doctor=request.args.get('doctor_email', ''),
+            form=form if form is not None else {},
+        )
 
     if request.method == 'POST':
         doctor_email = request.form['doctor_email']
-        doctor_name = request.form['doctor_name']
         appointment_date = request.form['appointment_date']
+        appointment_time = request.form.get('appointment_time')
         symptoms = request.form['symptoms']
         patient_email = session['email']
         patient_name = session['name']
 
-        # Create appointment item
-        appointment_data = {
-            'doctor_email': doctor_email,
-            'doctor_name': doctor_name,
-            'patient_email': patient_email,
-            'patient_name': patient_name,
-            'appointment_date': appointment_date,
-            'symptoms': symptoms,
-            'status': 'pending',
-            'created_at': datetime.utcnow().isoformat()
-        }
+        doctor = db.get_user(doctor_email)
+        if not doctor or doctor['role'] != 'doctor':
+            flash('Please choose a valid doctor.', 'danger')
+            return booking_form(request.form)
+
+        if appointment_date < datetime.utcnow().date().isoformat():
+            flash('Please choose a date in the future.', 'danger')
+            return booking_form(request.form)
+
+        if db.slot_taken(doctor_email, appointment_date, appointment_time):
+            flash('That slot is already booked. Please pick another time.', 'danger')
+            return booking_form(request.form)
 
         try:
-            appointment = db.add_appointment(appointment_data)
+            db.add_appointment({
+                'doctor_email': doctor_email,
+                'doctor_name': doctor['name'],
+                'patient_email': patient_email,
+                'patient_name': patient_name,
+                'appointment_date': appointment_date,
+                'appointment_time': appointment_time,
+                'symptoms': symptoms,
+                'status': 'pending',
+            })
 
-            # Notify doctor
             notification_msg = (
-                f"New appointment booked with Dr. {doctor_name} on {appointment_date}.\n"
+                f"New appointment booked with Dr. {doctor['name']} on {appointment_date} {appointment_time or ''}.\n"
                 f"Patient: {patient_name}\nSymptoms: {symptoms}"
             )
-
             send_email(doctor_email, "New Appointment Notification", notification_msg)
             notify(notification_msg, subject="New Appointment Booked")
 
@@ -240,12 +315,9 @@ def book_appointment():
         except Exception as e:
             logger.error(f"Failed to book appointment: {e}")
             flash("An error occurred while booking the appointment. Please try again.", "danger")
-            return redirect(url_for("book_appointment"))
+            return booking_form(request.form)
 
-    # Get list of doctors for selection
-    doctors = db.get_doctors()
-
-    return render_template('book_appointment.html', doctors=doctors)
+    return booking_form()
 
 # Root Route
 @app.route('/', methods=['GET', 'POST'])
@@ -257,52 +329,132 @@ def index():
             return redirect(url_for('login', role=role))
     return render_template('index.html')
 
+def load_own_appointment(appointment_id):
+    """Return the appointment when it belongs to the logged in user, else None."""
+    appointment = db.get_appointment(appointment_id)
+    if not appointment:
+        return None
+    owner = 'doctor_email' if session['role'] == 'doctor' else 'patient_email'
+    return appointment if appointment[owner] == session['email'] else None
+
 # Route for viewing appointments
 @app.route('/view_appointment/<appointment_id>')
+@login_required()
 def view_appointment(appointment_id):
+    appointment = load_own_appointment(appointment_id)
+    if not appointment:
+        flash('Appointment not found.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    return render_template('view_appointment.html', appointment=appointment)
+
+# Doctor confirms a pending appointment
+@app.route('/appointment/<appointment_id>/confirm', methods=['POST'])
+@login_required('doctor')
+def confirm_appointment(appointment_id):
+    appointment = load_own_appointment(appointment_id)
+    if not appointment:
+        flash('Appointment not found.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    if appointment['status'] != 'pending':
+        flash('Only pending appointments can be confirmed.', 'danger')
+        return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+    db.set_status(appointment_id, 'confirmed')
+    message = (
+        f"Your appointment with Dr. {appointment['doctor_name']} on {appointment['appointment_date']} "
+        f"{appointment['appointment_time'] or ''} is confirmed."
+    )
+    send_email(appointment['patient_email'], 'Appointment Confirmed', message)
+    notify(message, subject='Appointment Confirmed')
+    flash('Appointment confirmed.', 'success')
+    return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+# Either party cancels an appointment
+@app.route('/appointment/<appointment_id>/cancel', methods=['POST'])
+@login_required()
+def cancel_appointment(appointment_id):
+    appointment = load_own_appointment(appointment_id)
+    if not appointment:
+        flash('Appointment not found.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    if appointment['status'] in ('completed', 'cancelled'):
+        flash('This appointment can no longer be cancelled.', 'danger')
+        return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+    reason = request.form.get('cancel_reason') or f"Cancelled by {session['role']}"
+    db.set_status(appointment_id, 'cancelled', cancel_reason=reason)
+
+    other_party = appointment['patient_email'] if session['role'] == 'doctor' else appointment['doctor_email']
+    message = (
+        f"Appointment on {appointment['appointment_date']} {appointment['appointment_time'] or ''} "
+        f"was cancelled. Reason: {reason}"
+    )
+    send_email(other_party, 'Appointment Cancelled', message)
+    notify(message, subject='Appointment Cancelled')
+    flash('Appointment cancelled.', 'success')
+    return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+# Patient reschedules an appointment
+@app.route('/appointment/<appointment_id>/reschedule', methods=['POST'])
+@login_required('patient')
+def reschedule_appointment(appointment_id):
+    appointment = load_own_appointment(appointment_id)
+    if not appointment:
+        flash('Appointment not found.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    if appointment['status'] in ('completed', 'cancelled'):
+        flash('This appointment can no longer be rescheduled.', 'danger')
+        return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+    appointment_date = request.form.get('appointment_date')
+    appointment_time = request.form.get('appointment_time')
+    if not appointment_date:
+        flash('Please choose a new date.', 'danger')
+        return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+    if appointment_date < datetime.utcnow().date().isoformat():
+        flash('Please choose a date in the future.', 'danger')
+        return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+    if db.slot_taken(appointment['doctor_email'], appointment_date, appointment_time, exclude_id=appointment_id):
+        flash('That slot is already booked. Please pick another time.', 'danger')
+        return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+    db.reschedule_appointment(appointment_id, appointment_date, appointment_time)
+    message = (
+        f"{appointment['patient_name']} moved their appointment to {appointment_date} {appointment_time or ''}."
+    )
+    send_email(appointment['doctor_email'], 'Appointment Rescheduled', message)
+    notify(message, subject='Appointment Rescheduled')
+    flash('Appointment rescheduled. Waiting for the doctor to confirm.', 'success')
+    return redirect(url_for('view_appointment', appointment_id=appointment_id))
+
+# Route for submitting diagnosis
+@app.route('/submit_diagnosis/<appointment_id>', methods=['POST'])
+@login_required('doctor')
+def submit_diagnosis(appointment_id):
+    """Submit diagnosis for an appointment"""
     try:
-        appointment = db.get_appointment(appointment_id)
+        appointment = load_own_appointment(appointment_id)
         if not appointment:
             flash('Appointment not found.', 'danger')
             return redirect(url_for('dashboard'))
 
-        if session['role'] == 'doctor' and appointment['doctor_email'] != session['email']:
-            flash('You are not authorized to view this appointment.', 'danger')
-            return redirect(url_for('dashboard'))
-        elif session['role'] == 'patient' and appointment['patient_email'] != session['email']:
-            flash('You are not authorized to view this appointment.', 'danger')
-            return redirect(url_for('dashboard'))
-
-        return render_template('view_appointment.html', appointment=appointment)
-
-    except Exception as e:
-        logger.error(f"Error retrieving appointment: {e}")
-        flash("Error retrieving appointment.", 'danger')
-        return redirect(url_for('dashboard'))
-
-# Route for submitting diagnosis
-@app.route('/submit_diagnosis/<appointment_id>', methods=['POST'])
-def submit_diagnosis(appointment_id):
-    """Submit diagnosis for an appointment"""
-    try:
-        # Validate appointment exists
-        appointment = db.get_appointment(appointment_id)
-        if not appointment:
-            return jsonify({'error': 'Appointment not found'}), 404
-
-        # Validate user is authorized
-        if session['role'] != 'doctor' or appointment['doctor_email'] != session['email']:
-            return jsonify({'error': 'Unauthorized'}), 403
-
         # Get diagnosis data
         diagnosis = request.form.get('diagnosis')
         treatment_plan = request.form.get('treatment_plan')
-        
+        prescription = request.form.get('prescription')
+
         if not diagnosis or not treatment_plan:
-            return jsonify({'error': 'Diagnosis and treatment plan are required'}), 400
+            flash('Diagnosis and treatment plan are required.', 'danger')
+            return redirect(url_for('view_appointment', appointment_id=appointment_id))
 
         # Update appointment
-        db.complete_appointment(appointment_id, diagnosis, treatment_plan)
+        db.complete_appointment(appointment_id, diagnosis, treatment_plan, prescription)
 
         # Send email notification
         if ENABLE_EMAIL:
@@ -327,6 +479,7 @@ def submit_diagnosis(appointment_id):
         return redirect(url_for("dashboard"))
 
 @app.route('/profile', methods=['GET', 'POST'])
+@login_required()
 def profile():
     email = session['email']
     try:
@@ -336,19 +489,28 @@ def profile():
             return redirect(url_for('dashboard'))
 
         if request.method == 'POST':
-            # Update user profile
             name = request.form.get('name')
-            age = request.form.get('age')
-            gender = request.form.get('gender')
-            specialization = request.form.get('specialization') if session['role'] == 'doctor' else None
+            updates = {
+                'name': name,
+                'age': parse_int(request.form.get('age')),
+                'gender': request.form.get('gender'),
+            }
+            if session['role'] == 'doctor':
+                updates.update({
+                    'specialization': request.form.get('specialization'),
+                    'qualifications': request.form.get('qualifications'),
+                    'experience_years': parse_int(request.form.get('experience_years')),
+                    'consultation_fee': parse_float(request.form.get('consultation_fee')),
+                    'clinic': request.form.get('clinic'),
+                    'location': request.form.get('location'),
+                })
+            else:
+                updates.update({
+                    'medical_history': request.form.get('medical_history'),
+                    'allergies': request.form.get('allergies'),
+                })
 
-            db.update_user(
-                email,
-                name=name,
-                age=int(age) if age else None,
-                gender=gender,
-                specialization=specialization,
-            )
+            db.update_user(email, **updates)
 
             # Reflect name change in session
             session['name'] = name

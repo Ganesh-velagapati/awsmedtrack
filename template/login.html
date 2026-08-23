@@ -29,8 +29,8 @@
                     <div class="mb-3">
                         <label for="role" class="form-label">Role</label>
                         <select class="form-select" id="role" name="role" required>
-                            <option value="doctor">Doctor</option>
-                            <option value="patient">Patient</option>
+                            <option value="doctor" {% if request.args.get('role') != 'patient' %}selected{% endif %}>Doctor</option>
+                            <option value="patient" {% if request.args.get('role') == 'patient' %}selected{% endif %}>Patient</option>
                         </select>
                     </div>
                     <button type="submit" class="btn btn-primary w-100">Login</button>

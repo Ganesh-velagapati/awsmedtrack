@@ -52,27 +52,59 @@
                             <option value="patient">Patient</option>
                         </select>
                     </div>
-                    <div class="mb-3" id="specialization-field" style="display:none;">
-                        <label for="specialization" class="form-label">Specialization</label>
-                        <input type="text" class="form-control" id="specialization" name="specialization" placeholder="e.g. Cardiology, Pediatrics">
+                    <div id="doctor-fields" style="display:none;">
+                        <div class="mb-3">
+                            <label for="specialization" class="form-label">Specialization</label>
+                            <input type="text" class="form-control" id="specialization" name="specialization" placeholder="e.g. Cardiology, Pediatrics">
+                        </div>
+                        <div class="mb-3">
+                            <label for="qualifications" class="form-label">Qualifications</label>
+                            <input type="text" class="form-control" id="qualifications" name="qualifications" placeholder="e.g. MBBS, MD">
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="experience_years" class="form-label">Experience (years)</label>
+                                <input type="number" class="form-control" id="experience_years" name="experience_years" min="0" max="70">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label for="consultation_fee" class="form-label">Consultation Fee</label>
+                                <input type="number" step="0.01" class="form-control" id="consultation_fee" name="consultation_fee" min="0">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="clinic" class="form-label">Clinic / Hospital</label>
+                            <input type="text" class="form-control" id="clinic" name="clinic">
+                        </div>
+                        <div class="mb-3">
+                            <label for="location" class="form-label">Location</label>
+                            <input type="text" class="form-control" id="location" name="location" placeholder="City or area">
+                        </div>
+                    </div>
+                    <div id="patient-fields" style="display:none;">
+                        <div class="mb-3">
+                            <label for="medical_history" class="form-label">Medical History</label>
+                            <textarea class="form-control" id="medical_history" name="medical_history" rows="2" placeholder="Past conditions, surgeries, ongoing treatment"></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label for="allergies" class="form-label">Allergies</label>
+                            <input type="text" class="form-control" id="allergies" name="allergies" placeholder="e.g. Penicillin, peanuts">
+                        </div>
                     </div>
                     <button type="submit" class="btn btn-success w-100">Register</button>
                 </form>
                 <script>
                     document.addEventListener('DOMContentLoaded', function() {
                         const roleSelect = document.getElementById('role');
-                        const specField = document.getElementById('specialization-field');
-                        function toggleSpecialization() {
-                            if (roleSelect.value === 'doctor') {
-                                specField.style.display = '';
-                                document.getElementById('specialization').required = true;
-                            } else {
-                                specField.style.display = 'none';
-                                document.getElementById('specialization').required = false;
-                            }
+                        const doctorFields = document.getElementById('doctor-fields');
+                        const patientFields = document.getElementById('patient-fields');
+                        function toggleRoleFields() {
+                            const isDoctor = roleSelect.value === 'doctor';
+                            doctorFields.style.display = isDoctor ? '' : 'none';
+                            patientFields.style.display = isDoctor ? 'none' : '';
+                            document.getElementById('specialization').required = isDoctor;
                         }
-                        roleSelect.addEventListener('change', toggleSpecialization);
-                        toggleSpecialization();
+                        roleSelect.addEventListener('change', toggleRoleFields);
+                        toggleRoleFields();
                     });
                 </script>
             </div>
